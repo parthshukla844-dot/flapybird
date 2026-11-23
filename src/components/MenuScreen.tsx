@@ -21,6 +21,7 @@ interface MenuScreenProps {
   onOpenInstructions?: () => void;
   onOpenHistory?: () => void;
   onOpenMissions?: () => void;
+  onOpenMultiplayer?: () => void;
   onSelectDifficulty: (diff: Difficulty) => void;
   onSelectBiome: (biome: BiomeType) => void;
   onToggleSound: () => void;
@@ -46,6 +47,7 @@ export const MenuScreen: React.FC<MenuScreenProps> = ({
   onOpenInstructions,
   onOpenHistory,
   onOpenMissions,
+  onOpenMultiplayer,
   onSelectDifficulty,
   onSelectBiome,
   onToggleSound,

@@ -8,7 +8,9 @@ import {
   PowerUpItem, 
   Particle, 
   ScorePopup, 
-  ActivePowerUps 
+  ActivePowerUps,
+  MultiplayerPlayer,
+  MultiplayerRivalRenderState
 } from '../types';
 import { 
   BIOMES, 
@@ -32,6 +34,7 @@ export interface GameEngineCallbacks {
   onCoinCollect?: (amount: number) => void;
   onLaserDestroy?: () => void;
   onPowerUpCollect?: (type: PowerUpItem['type']) => void;
+  onTelemetry?: (data: { yRatio: number; rotation: number; flapFrame: number; score: number }) => void;
 }
 
 export class FlappyEngine {
@@ -115,6 +118,10 @@ export class FlappyEngine {
   private lastTimestamp = 0;
   private screenShake = 0;
 
+  // Live Multiplayer Rival Birds
+  private rivals = new Map<string, MultiplayerRivalRenderState>();
+  private lastTelemetryEmitMs = 0;
+
   constructor(canvas: HTMLCanvasElement, callbacks: GameEngineCallbacks) {
     this.canvas = canvas;
     const context = canvas.getContext('2d', { alpha: false });
@@ -184,6 +191,74 @@ export class FlappyEngine {
     this.streakCoinMultiplier = Math.max(1, multiplier);
   }
 
+  public setMultiplayerRivals(players: MultiplayerPlayer[], selfId: string | null) {
+    const activeIds = new Set<string>();
+    for (const p of players) {
+      if (p.id === selfId) continue;
+      activeIds.add(p.id);
+      const existing = this.rivals.get(p.id);
+      if (existing) {
+        existing.name = p.name;
+        existing.skinId = p.skinId;
+        existing.targetYRatio = p.yRatio;
+        existing.targetRotation = p.rotation;
+        existing.flapFrame = p.flapFrame;
+        existing.score = p.score;
+        existing.alive = p.alive;
+      } else {
+        this.rivals.set(p.id, {
+          id: p.id,
+          name: p.name,
+          skinId: p.skinId,
+          yRatio: p.yRatio,
+          targetYRatio: p.yRatio,
+          rotation: p.rotation,
+          targetRotation: p.rotation,
+          flapFrame: p.flapFrame,
+          score: p.score,
+          alive: p.alive,
+        });
+      }
+    }
+    for (const existingId of Array.from(this.rivals.keys())) {
+      if (!activeIds.has(existingId)) {
+        this.rivals.delete(existingId);
+      }
+    }
+  }
+
+  public updateRivalTelemetry(
+    playerId: string,
+    yRatio: number,
+    rotation: number,
+    flapFrame: number,
+    score: number,
+    alive: boolean
+  ) {
+    const rival = this.rivals.get(playerId);
+    if (!rival) return;
+    rival.targetYRatio = yRatio;
+    rival.targetRotation = rotation;
+    rival.flapFrame = flapFrame;
+    rival.score = score;
+    rival.alive = alive;
+  }
+
+  public markRivalEliminated(playerId: string, score: number) {
+    const rival = this.rivals.get(playerId);
+    if (!rival) return;
+    if (rival.alive) {
+      const playableH = Math.max(1, this.height - this.groundHeight);
+      this.createExplosionParticles(this.birdX, rival.yRatio * playableH, '#f25022', 14);
+    }
+    rival.alive = false;
+    rival.score = score;
+  }
+
+  public clearMultiplayerRivals() {
+    this.rivals.clear();
+  }
+
   private awardRunCoins(baseAmount: number): number {
     const exact = baseAmount * this.streakCoinMultiplier + this.coinFraction;
     const awarded = Math.floor(exact + 1e-9);
@@ -199,7 +274,7 @@ export class FlappyEngine {
   /**
    * Start a new game session
    */
-  public start(diff?: Difficulty) {
+  public start(diff?: Difficulty, seed?: number) {
     if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
@@ -207,6 +282,7 @@ export class FlappyEngine {
     if (diff) {
       this.difficulty = diff;
     }
+    this.lastTelemetryEmitMs = 0;
     this.state = 'PLAYING';
     this.score = 0;
     this.runCoins = 0;
@@ -260,7 +336,7 @@ export class FlappyEngine {
     this.lastSpawnX = 0;
     this.hyperLaserPipesDestroyed = 0;
 
-    this.generator.reset(this.height / 2 - 30);
+    this.generator.reset(this.height / 2 - 30, seed);
 
     // Initial obstacle setup
     const config = DIFFICULTY_CONFIGS[this.difficulty];
@@ -614,6 +690,30 @@ export class FlappyEngine {
   private update(dt: number) {
     this.gameTime += dt;
     const config = DIFFICULTY_CONFIGS[this.difficulty];
+
+    // Smoothly interpolate live multiplayer rival birds
+    if (this.rivals.size > 0) {
+      const lerpAlpha = Math.min(1, dt * 14);
+      for (const rival of this.rivals.values()) {
+        rival.yRatio += (rival.targetYRatio - rival.yRatio) * lerpAlpha;
+        rival.rotation += (rival.targetRotation - rival.rotation) * lerpAlpha;
+      }
+    }
+
+    // Emit throttled local player telemetry (~20Hz) when callback is active
+    if (this.callbacks.onTelemetry) {
+      const nowMs = performance.now();
+      if (nowMs - this.lastTelemetryEmitMs >= 50) {
+        this.lastTelemetryEmitMs = nowMs;
+        const playableH = Math.max(1, this.height - this.groundHeight);
+        this.callbacks.onTelemetry({
+          yRatio: Math.max(0, Math.min(1, this.birdY / playableH)),
+          rotation: this.birdRotation,
+          flapFrame: this.birdFlapFrame,
+          score: this.score,
+        });
+      }
+    }
 
     // Power-up Time Dilation (Slow-mo) & Weather Speed Modifier
     const timeScale = this.activePowerUps.slowmoTimer > 0 ? 0.55 : 1.0;
@@ -1418,6 +1518,41 @@ export class FlappyEngine {
     }
     for (const pw of this.powerUps) {
       drawPowerUp(ctx, pw, this.gameTime);
+    }
+
+    // 3.5. Live Multiplayer Rival Birds (Ghost Overlay behind Local Player)
+    if (this.rivals.size > 0 && this.state !== 'MENU') {
+      const playableH = Math.max(1, this.height - this.groundHeight);
+      let rivalIdx = 0;
+      for (const rival of this.rivals.values()) {
+        if (!rival.alive) continue;
+        const rivalSkin = SKINS.find((s) => s.id === rival.skinId) || SKINS[0];
+        const rx = this.birdX - 10 - (rivalIdx % 3) * 8;
+        const ry = Math.max(16, Math.min(playableH - 16, rival.yRatio * playableH));
+
+        ctx.save();
+        ctx.globalAlpha = 0.68;
+        drawPixelBird(
+          ctx,
+          rx,
+          ry,
+          rivalSkin,
+          rival.rotation,
+          rival.flapFrame,
+          0.95
+        );
+        ctx.globalAlpha = 0.92;
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        const label = `${rival.name} (${rival.score})`;
+        const textW = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        ctx.fillRect(rx - textW / 2 - 4, ry - 27, textW + 8, 12);
+        ctx.fillStyle = '#4ec0ca';
+        ctx.fillText(label, rx, ry - 18);
+        ctx.restore();
+        rivalIdx++;
+      }
     }
 
     // 4. Bird Sprite (Flicker when invulnerable)

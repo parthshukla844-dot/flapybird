@@ -1,5 +1,5 @@
-import React from 'react';
-import { Trophy, RotateCcw, Sparkles, Award, Home, CloudSun, Flame, Zap } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Trophy, RotateCcw, Sparkles, Award, Home, CloudSun, Flame, Zap, Share2, Check } from 'lucide-react';
 import { BiomeType, Difficulty } from '../types';
 import { BIOMES } from '../game/pixelArt';
 import { retroAudio } from '../game/audio';
@@ -37,6 +37,27 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onGoHome,
   onRequestReset,
 }) => {
+  const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const shareTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setShareStatus('idle');
+      if (shareTimeoutRef.current !== null) {
+        window.clearTimeout(shareTimeoutRef.current);
+        shareTimeoutRef.current = null;
+      }
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (shareTimeoutRef.current !== null) {
+        window.clearTimeout(shareTimeoutRef.current);
+      }
+    };
+  }, []);
+
   if (!isOpen) return null;
 
   const biomeName = BIOMES[lastRunBiome]?.name ?? lastRunBiome.toUpperCase();
@@ -57,6 +78,53 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   } else if (score >= 10) {
     medal = { name: 'BRONZE', color: '#B45309', bg: 'bg-amber-950/60 border-amber-700', iconColor: 'text-amber-600' };
   }
+
+  const medalTierLabel = medal ? `${medal.name} MEDAL` : 'No Medal';
+
+  const buildShareSnippet = () => {
+    return `FLAP_GEN.OS | High Score: ${highScore} | Run Score: ${score} | Medal Tier: ${medalTierLabel} (${difficultyLabel} • ${biomeName})`;
+  };
+
+  const handleShareScore = async () => {
+    retroAudio.playSelect();
+    const snippet = buildShareSnippet();
+    let copied = false;
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(snippet);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = snippet;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        textarea.style.pointerEvents = 'none';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+
+    setShareStatus(copied ? 'copied' : 'failed');
+    if (shareTimeoutRef.current !== null) {
+      window.clearTimeout(shareTimeoutRef.current);
+    }
+    shareTimeoutRef.current = window.setTimeout(() => {
+      setShareStatus('idle');
+      shareTimeoutRef.current = null;
+    }, 2400);
+  };
 
   return (
     <div 
@@ -193,17 +261,60 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             </button>
           </div>
 
-          <button
-            id="btn-gameover-home"
-            onClick={() => {
-              retroAudio.playSelect();
-              onGoHome();
-            }}
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-white/20 bg-black/80 py-1.5 sm:py-2 font-mono text-[10px] sm:text-xs text-white/80 tracking-wider hover:border-white hover:text-white cursor-pointer transition-colors"
-          >
-            <Home className="size-3 sm:size-3.5" />
-            HOME SCREEN
-          </button>
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              id="btn-gameover-share"
+              onClick={handleShareScore}
+              className={`flex items-center justify-center gap-1.5 rounded-lg border py-1.5 sm:py-2 font-mono text-[10px] sm:text-xs font-black tracking-wider cursor-pointer transition-all ${
+                shareStatus === 'copied'
+                  ? 'border-[#73bf2e] bg-[#73bf2e]/20 text-[#73bf2e] shadow-[0_0_12px_rgba(115,191,46,0.35)]'
+                  : shareStatus === 'failed'
+                  ? 'border-[#f25022] bg-[#f25022]/15 text-[#f25022]'
+                  : 'border-[#c084fc]/60 bg-[#a855f7]/15 text-[#e9d5ff] hover:border-[#c084fc] hover:bg-[#a855f7] hover:text-white'
+              }`}
+              title={`Copy shareable score snippet: ${buildShareSnippet()}`}
+            >
+              {shareStatus === 'copied' ? (
+                <>
+                  <Check className="size-3 sm:size-3.5 stroke-[2.5]" />
+                  <span>COPIED!</span>
+                </>
+              ) : shareStatus === 'failed' ? (
+                <>
+                  <Share2 className="size-3 sm:size-3.5" />
+                  <span>COPY FAILED</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="size-3 sm:size-3.5" />
+                  <span>SHARE</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              id="btn-gameover-home"
+              onClick={() => {
+                retroAudio.playSelect();
+                onGoHome();
+              }}
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-white/20 bg-black/80 py-1.5 sm:py-2 font-mono text-[10px] sm:text-xs text-white/80 tracking-wider hover:border-white hover:text-white cursor-pointer transition-colors"
+            >
+              <Home className="size-3 sm:size-3.5" />
+              HOME
+            </button>
+          </div>
+
+          {shareStatus === 'copied' && (
+            <div
+              id="gameover-share-preview"
+              className="rounded-lg border border-[#73bf2e]/40 bg-[#73bf2e]/10 px-2 py-1 text-[8px] sm:text-[9px] text-[#bef264] font-mono leading-tight break-words"
+            >
+              Copied: &ldquo;{buildShareSnippet()}&rdquo;
+            </div>
+          )}
 
           {onRequestReset && (
             <button
@@ -227,4 +338,5 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     </div>
   );
 };
+
 

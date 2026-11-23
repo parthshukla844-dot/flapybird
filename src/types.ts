@@ -240,4 +240,64 @@ export interface DailyMissionDayRecord {
   isToday: boolean;
 }
 
+export type MultiplayerPhase = 'WAITING' | 'COUNTDOWN' | 'PLAYING' | 'FINISHED';
 
+export interface MultiplayerPlayer {
+  id: string;
+  name: string;
+  skinId: string;
+  ready: boolean;
+  isHost: boolean;
+  alive: boolean;
+  score: number;
+  yRatio: number;
+  rotation: number;
+  flapFrame: number;
+  eliminatedAt: number | null;
+}
+
+export interface MultiplayerStanding {
+  playerId: string;
+  name: string;
+  skinId: string;
+  score: number;
+  rank: number;
+  alive: boolean;
+}
+
+export interface MultiplayerRoomState {
+  code: string;
+  hostId: string;
+  difficulty: Difficulty;
+  biome: BiomeType;
+  phase: MultiplayerPhase;
+  seed: number;
+  countdownEndsAt: number | null;
+  startedAt: number | null;
+  winnerId: string | null;
+  players: MultiplayerPlayer[];
+  standings: MultiplayerStanding[];
+}
+
+export interface MultiplayerPublicRoom {
+  code: string;
+  hostName: string;
+  playerCount: number;
+  maxPlayers: number;
+  difficulty: Difficulty;
+  biome: BiomeType;
+  phase: MultiplayerPhase;
+}
+
+export interface MultiplayerRivalRenderState {
+  id: string;
+  name: string;
+  skinId: string;
+  yRatio: number;
+  targetYRatio: number;
+  rotation: number;
+  targetRotation: number;
+  flapFrame: number;
+  score: number;
+  alive: boolean;
+}
