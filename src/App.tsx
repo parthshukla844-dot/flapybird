@@ -41,6 +41,7 @@ import { DailyMissionsModal } from './components/DailyMissionsModal';
 import { DailyMissionsLeaderboardModal } from './components/DailyMissionsLeaderboardModal';
 import { DailyStreakModal } from './components/DailyStreakModal';
 import { MissionToast } from './components/MissionToast';
+import { DailyMissionProgressBar } from './components/DailyMissionProgressBar';
 import { Sparkles, CloudSun, RotateCcw, Maximize2, Minimize2, History, Target, Flame, Volume2, VolumeX } from 'lucide-react';
 
 const STORAGE_KEY = 'FLAPPY_PIXEL_DATA_V2';
@@ -1333,6 +1334,14 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Daily Missions Completion Progress Bar beneath header */}
+      <DailyMissionProgressBar
+        completedCount={missionsCompletedCount}
+        totalCount={missionsTotalCount}
+        unclaimedCount={unclaimedMissionsCount}
+        onOpenMissions={handleOpenMissions}
+      />
 
       {/* Main Arcade Frame - Responsive edge-to-edge on mobile phones, retro arcade cabinet on desktop */}
       <main 
